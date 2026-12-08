@@ -1164,7 +1164,9 @@ class TransformerEmbeddings(TransformerBaseEmbeddings):
             if peft_config.task_type is None:
                 peft_config.task_type = TaskType.FEATURE_EXTRACTION
             if peft_config.task_type != TaskType.FEATURE_EXTRACTION:
-                log.warn("The task type for PEFT should be set to FEATURE_EXTRACTION, as it is the only supported type")
+                log.warning(
+                    "The task type for PEFT should be set to FEATURE_EXTRACTION, as it is the only supported type"
+                )
             if (
                 "load_in_4bit" in {**kwargs, **transformers_model_kwargs}
                 or "load_in_8bit" in {**kwargs, **transformers_model_kwargs}
