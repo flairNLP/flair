@@ -56,6 +56,22 @@ def load_big_file(f: str):
     return bf
 
 
+def _safe_extract_tar(tar_obj, unpack_to: Union[str, Path]) -> None:
+    """Safely extract a tar archive, preventing path traversal (Tar Slip)."""
+    import tarfile
+
+    if hasattr(tarfile, "data_filter"):
+        tar_obj.extractall(unpack_to, filter="data")
+        return
+
+    dest = Path(unpack_to).resolve()
+    for member in tar_obj.getmembers():
+        member_path = (dest / member.name).resolve()
+        if member_path != dest and dest not in member_path.parents:
+            raise ValueError(f"Attempted path traversal in tar archive: {member.name!r}")
+    tar_obj.extractall(unpack_to)
+
+
 def url_to_filename(url: str, etag: Optional[str] = None) -> str:
     """Converts an url into a filename in a reversible way.
 
@@ -64,7 +80,7 @@ def url_to_filename(url: str, etag: Optional[str] = None) -> str:
     Get rid of the quotes in the etag, since Windows doesn't like them.
     """
     url_bytes = url.encode("utf-8")
-    b64_bytes = base64.b64encode(url_bytes)
+    b64_bytes = base64.urlsafe_b64encode(url_bytes)
     decoded = b64_bytes.decode("utf-8")
 
     if etag:
@@ -89,7 +105,7 @@ def filename_to_url(filename: str) -> tuple[str, Optional[str]]:
         decoded, etag = filename, None
 
     filename_bytes = decoded.encode("utf-8")
-    url_bytes = base64.b64decode(filename_bytes)
+    url_bytes = base64.urlsafe_b64decode(filename_bytes)
     return url_bytes.decode("utf-8"), etag
 
 
@@ -196,13 +212,13 @@ def unpack_file(file: Path, unpack_to: Path, mode: Optional[str] = None, keep: b
         import tarfile
 
         with tarfile.open(file, "r:gz") as tarObj:
-            tarObj.extractall(unpack_to)
+            _safe_extract_tar(tarObj, unpack_to)
 
     elif mode == "tar" or (mode is None and str(file).endswith("tar")):
         import tarfile
 
         with tarfile.open(file, "r") as tarObj:
-            tarObj.extractall(unpack_to)
+            _safe_extract_tar(tarObj, unpack_to)
 
     elif mode == "gz" or (mode is None and str(file).endswith("gz")):
         import gzip
