@@ -189,3 +189,87 @@ def test_identify_dynamic_embeddings_mixed_list():
 
     assert isinstance(result, list)
     assert set(result) == expected
+
+
+def test_anneal_on_plateau_zero_auxiliary_metric():
+    """Zero auxiliary_metric (falsy float) must be recorded as best_aux and not cause TypeError on ties."""
+    from flair.training_utils import AnnealOnPlateau
+
+    param = torch.nn.Parameter(torch.zeros(1))
+    optimizer = torch.optim.SGD([param], lr=0.1)
+    scheduler = AnnealOnPlateau(optimizer, mode="max", aux_mode="min", patience=2)
+
+    scheduler.step(0.8, auxiliary_metric=0.0)
+    assert scheduler.best == 0.8
+    assert scheduler.best_aux == 0.0
+    assert scheduler.num_bad_epochs == 0
+
+    # Tied primary metric with worse auxiliary_metric must not raise TypeError and must increment bad epochs.
+    scheduler.step(0.8, auxiliary_metric=0.1)
+    assert scheduler.best_aux == 0.0
+    assert scheduler.num_bad_epochs == 1
+
+
+def test_anneal_on_plateau_zero_auxiliary_overwrites_stale_best_aux():
+    """Improving primary metric with auxiliary_metric=0.0 must overwrite any stale best_aux."""
+    from flair.training_utils import AnnealOnPlateau
+
+    param = torch.nn.Parameter(torch.zeros(1))
+    optimizer = torch.optim.SGD([param], lr=0.1)
+    scheduler = AnnealOnPlateau(optimizer, mode="max", aux_mode="min", patience=2)
+
+    scheduler.step(0.5, auxiliary_metric=0.2)
+    assert scheduler.best_aux == 0.2
+
+    scheduler.step(0.9, auxiliary_metric=0.0)
+    assert scheduler.best == 0.9
+    assert scheduler.best_aux == 0.0
+
+    # Worse auxiliary_metric than 0.0 (even though < stale 0.2) must be counted as a bad epoch.
+    scheduler.step(0.9, auxiliary_metric=0.1)
+    assert scheduler.best_aux == 0.0
+    assert scheduler.num_bad_epochs == 1
+
+
+def test_anneal_on_plateau_tie_after_missing_auxiliary_metric():
+    """Tying primary metric after an earlier step without auxiliary_metric must not raise TypeError."""
+    from flair.training_utils import AnnealOnPlateau
+
+    param = torch.nn.Parameter(torch.zeros(1))
+    optimizer = torch.optim.SGD([param], lr=0.1)
+    scheduler = AnnealOnPlateau(optimizer, mode="max", aux_mode="min", patience=2)
+
+    scheduler.step(0.8)
+    scheduler.step(0.8, auxiliary_metric=0.5)
+    assert scheduler.best == 0.8
+    assert scheduler.best_aux == 0.5
+    assert scheduler.num_bad_epochs == 0
+
+    # Subsequent improvement without auxiliary_metric resets best_aux to aux_mode_worse.
+    scheduler.step(0.9)
+    scheduler.step(0.9, auxiliary_metric=1.0)
+    assert scheduler.best_aux == 1.0
+    assert scheduler.num_bad_epochs == 0
+
+
+def test_anneal_on_plateau_invalid_aux_mode_and_state_dict():
+    """Invalid aux_mode raises ValueError, and state_dict/load_state_dict restores aux tie-breaking."""
+    import pytest
+
+    from flair.training_utils import AnnealOnPlateau
+
+    param = torch.nn.Parameter(torch.zeros(1))
+    optimizer = torch.optim.SGD([param], lr=0.1)
+
+    with pytest.raises(ValueError, match="aux_mode"):
+        AnnealOnPlateau(optimizer, mode="max", aux_mode="invalid")
+
+    scheduler = AnnealOnPlateau(optimizer, mode="max", aux_mode="max", patience=2)
+    scheduler.step(0.8, auxiliary_metric=0.0)
+    state = scheduler.state_dict()
+
+    restored = AnnealOnPlateau(optimizer, mode="min", aux_mode="min", patience=2)
+    restored.load_state_dict(state)
+    restored.step(0.8, auxiliary_metric=0.5)
+    assert restored.best_aux == 0.5
+    assert restored.num_bad_epochs == 0

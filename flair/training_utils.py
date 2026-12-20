@@ -240,18 +240,20 @@ class AnnealOnPlateau:
         self.cooldown_counter = 0
         self.mode = mode
         self.aux_mode = aux_mode
-        self.best = None
-        self.best_aux = None
+        self.best: Optional[float] = None
+        self.best_aux: Optional[float] = None
         self.num_bad_epochs = None
         self.mode_worse: Optional[float] = None  # the worse value for the chosen mode
+        self.aux_mode_worse: Optional[float] = None  # the worse value for the chosen aux_mode
         self.eps = eps
         self.last_epoch = 0
-        self._init_is_better(mode=mode)
+        self._init_is_better(mode=mode, aux_mode=aux_mode)
         self._reset()
 
     def _reset(self):
         """Resets num_bad_epochs counter and cooldown counter."""
         self.best = self.mode_worse
+        self.best_aux = self.aux_mode_worse
         self.cooldown_counter = 0
         self.num_bad_epochs = 0
 
@@ -261,27 +263,34 @@ class AnnealOnPlateau:
         epoch = self.last_epoch + 1
         self.last_epoch = epoch
 
+        primary_improved = False
         is_better = False
         assert self.best is not None
 
         if self.mode == "min" and current < self.best:
+            primary_improved = True
             is_better = True
 
         if self.mode == "max" and current > self.best:
+            primary_improved = True
             is_better = True
 
         if current == self.best and auxiliary_metric is not None:
             current_aux = float(auxiliary_metric)
-            if self.aux_mode == "min" and current_aux < self.best_aux:
+            best_aux = self.aux_mode_worse if self.best_aux is None else self.best_aux
+            assert best_aux is not None
+            if self.aux_mode == "min" and current_aux < best_aux:
                 is_better = True
 
-            if self.aux_mode == "max" and current_aux > self.best_aux:
+            if self.aux_mode == "max" and current_aux > best_aux:
                 is_better = True
 
         if is_better:
             self.best = current
-            if auxiliary_metric:
-                self.best_aux = auxiliary_metric
+            if auxiliary_metric is not None:
+                self.best_aux = float(auxiliary_metric)
+            elif primary_improved:
+                self.best_aux = self.aux_mode_worse
             self.num_bad_epochs = 0
         else:
             self.num_bad_epochs += 1
@@ -314,23 +323,35 @@ class AnnealOnPlateau:
     def in_cooldown(self):
         return self.cooldown_counter > 0
 
-    def _init_is_better(self, mode: MinMax) -> None:
+    def _init_is_better(self, mode: MinMax, aux_mode: Optional[MinMax] = None) -> None:
         if mode not in {"min", "max"}:
             raise ValueError("mode " + mode + " is unknown!")
+
+        if aux_mode is None:
+            aux_mode = self.aux_mode
+
+        if aux_mode not in {"min", "max"}:
+            raise ValueError("aux_mode " + aux_mode + " is unknown!")
 
         if mode == "min":
             self.mode_worse = inf
         else:  # mode == 'max':
             self.mode_worse = -inf
 
+        if aux_mode == "min":
+            self.aux_mode_worse = inf
+        else:  # aux_mode == 'max':
+            self.aux_mode_worse = -inf
+
         self.mode = mode
+        self.aux_mode = aux_mode
 
     def state_dict(self) -> dict:
         return {key: value for key, value in self.__dict__.items() if key != "optimizer"}
 
     def load_state_dict(self, state_dict: dict) -> None:
         self.__dict__.update(state_dict)
-        self._init_is_better(mode=self.mode)
+        self._init_is_better(mode=self.mode, aux_mode=self.aux_mode)
 
 
 def init_output_file(base_path: Union[str, Path], file_name: str) -> Path:
