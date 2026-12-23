@@ -50,6 +50,24 @@ def test_dictionary_get_idx_for_item():
     assert idx == 1
 
 
+def test_dictionary_remove_item_reindexes():
+    dictionary: Dictionary = Dictionary(add_unk=False)
+
+    dictionary.add_item("class_1")
+    dictionary.add_item("class_2")
+    dictionary.add_item("class_3")
+
+    dictionary.remove_item("class_1")
+
+    assert dictionary.get_items() == ["class_2", "class_3"]
+    for item in dictionary.get_items():
+        assert dictionary.get_item_for_index(dictionary.get_idx_for_item(item)) == item
+
+    # A new item must not reuse an id that is still taken.
+    assert dictionary.add_item("class_4") == 2
+    assert dictionary.get_idx_for_item("class_3") == 1
+
+
 def test_dictionary_get_item_for_index():
     dictionary: Dictionary = Dictionary(add_unk=False)
 
