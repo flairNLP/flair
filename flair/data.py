@@ -97,7 +97,7 @@ class Dictionary:
         """Removes an item from the dictionary.
 
         Note: This operation might be slow for large dictionaries as it involves
-        list removal. It currently doesn't re-index subsequent items.
+        list removal and re-indexing subsequent items.
 
         Args:
             item (str): The string item to remove.
@@ -105,7 +105,10 @@ class Dictionary:
         bytes_item = item.encode("utf-8")
         if bytes_item in self.item2idx:
             self.idx2item.remove(bytes_item)
-            del self.item2idx[bytes_item]
+            # Re-index so item2idx stays the inverse of idx2item; without this,
+            # later items keep stale ids that point at the wrong item and new
+            # items can be assigned an id that is already taken.
+            self.item2idx = {item: idx for idx, item in enumerate(self.idx2item)}
 
     def add_item(self, item: str) -> int:
         """Adds a string item to the dictionary.
